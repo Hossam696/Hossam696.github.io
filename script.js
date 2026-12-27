@@ -21,6 +21,12 @@ if (only) {
   /* a link to a hidden work brings all of them back first */
   document.addEventListener("click", function (e) { var a = e.target.closest("a[href^='#']"), w = a && document.getElementById(a.hash.slice(1)); if (w && w.hidden) isolate(""); }, true);
 }
+/* a link to a company opens its See more, so the words the link promised are in view */
+function unfold() { var t = location.hash.length > 1 && document.getElementById(location.hash.slice(1)), d = t && t.matches(".co") && t.querySelector(".more"); if (d) d.open = true; }
+addEventListener("hashchange", unfold); unfold();
+/* the page grows a little while it loads: a link from another page is put right when everything is there, unless somebody has scrolled already */
+var moved = false; ["wheel", "touchstart", "keydown", "pointerdown"].forEach(function (n) { addEventListener(n, function () { moved = true; }, { passive: true, once: true }); });
+addEventListener("load", function () { var t = location.hash.length > 1 && document.getElementById(location.hash.slice(1)); if (t && !moved) t.scrollIntoView({ behavior: "instant" }); });
 var here = rows.filter(function (r) { return r.pathname === location.pathname && r.hash && document.getElementById(r.hash.slice(1)); }).map(function (r) { return { row: r, el: document.getElementById(r.hash.slice(1)) }; }), current;
 function mark() {
   var best = null, line = innerHeight * .4;
@@ -34,6 +40,9 @@ function mark() {
   var r = best.row.getBoundingClientRect(); if (innerWidth > 900 && (r.top < 40 || r.bottom > innerHeight - 40)) side.scrollTop += r.top - innerHeight / 2;
 }
 var due = 0; addEventListener("scroll", function () { if (!due) due = requestAnimationFrame(function () { due = 0; mark(); }); }, { passive: true }); mark();
+
+/* ---------- phones show the first sentence about me, the rest comes with See more ---------- */
+var see = $(".see"); if (see) see.addEventListener("click", function () { var on = see.parentNode.classList.toggle("all"); see.textContent = on ? "See less" : "See more"; see.setAttribute("aria-expanded", on); });
 
 /* ---------- notes on the pictures: on from the start, and each picture is marked once, when it comes into view. Off stays off until the tab is closed ---------- */
 var sw = all("[data-notes]"), calm = matchMedia("(prefers-reduced-motion: reduce)");
@@ -95,23 +104,40 @@ if (inPlace) all("a[data-video]").forEach(function (link) {
 /* ---------- the figure and the cloth load a little before they come into view ---------- */
 var got = {};
 function load(f) { return got[f] || (got[f] = new Promise(function (ok, no) { var s = document.createElement("script"); s.src = f; s.onload = ok; s.onerror = function () { got[f] = null; s.remove(); no(); }; document.head.append(s); })); }
-function near(q, f, then) { var el = $(q); if (!el) return; if (!("IntersectionObserver" in window)) { load(f).then(then); return; } var o = new IntersectionObserver(function (E) { if (E.some(function (e) { return e.isIntersecting; })) { o.disconnect(); load(f).then(then, function () {}); } }, { rootMargin: "1100px 0px" }); o.observe(el); }
+/* a file that does not arrive, as on a weak phone connection, is asked for again a few times */
+function fetchIt(f, then, left) { load(f).then(then, function () { if (left) setTimeout(function () { fetchIt(f, then, left - 1); }, 1500 * (5 - left)); }); }
+function near(q, f, then) { var el = $(q); if (!el) return; if (!("IntersectionObserver" in window)) { fetchIt(f, then, 4); return; } var o = new IntersectionObserver(function (E) { if (E.some(function (e) { return e.isIntersecting; })) { o.disconnect(); fetchIt(f, then, 4); } }, { rootMargin: "1100px 0px" }); o.observe(el); }
 near("[data-stage]", "figure.js"); near("#play .view", "cloth.js", function () { if (window.PLAY && window.PLAY.playing && window.CLOTH) window.CLOTH.lift(); });
 
 /* ---------- the boss fights: nothing of the game is loaded before a button is pressed, and each fight only when it is chosen ---------- */
 var play = $("#play"); if (!play) return;
 var modes = all("[data-mode-go]"), turn = 0, away = false;
-modes.forEach(function (b) { b.addEventListener("click", function () { var m = b.dataset.modeGo, n = ++turn, say = play.querySelector(".say"); say.textContent = "Loading";
-  load("play.js").then(function () { return load("fighter.js"); }).then(function () { return load(m + ".js"); }).then(function () { if (n !== turn) return;
+/* the picture of the chosen boss grows until it fills the stage, while the curtain is drawn all the way to the sides. Says when it is done */
+var scenes = play.querySelector(".behind");
+function fit(m) {
+  var W = scenes.clientWidth, H = scenes.clientHeight, k = Math.max(H / 917, W / 2000), at = { giant: .735, mason: .645, swordsman: .695 }[m], x = Math.min(0, Math.max(W - 2000 * k, W * .62 - at * 2000 * k)), st = scenes.style;
+  st.setProperty("--h", 917 * k + "px"); st.setProperty("--w", x + "px"); st.setProperty("--t", (H - 917 * k) * .8 + "px");
+}
+function pick(m) {
+  function choose() { [].forEach.call(scenes.children, function (d) { d.classList.toggle("sel", d.dataset.boss === m); }); }
+  if (!m) { scenes.classList.remove("pick"); choose(); return Promise.resolve(); }
+  fit(m); scenes.classList.add("pick"); void scenes.offsetWidth; choose();
+  if (window.CLOTH.part) window.CLOTH.part(true);
+  return new Promise(function (ok) { setTimeout(ok, calm.matches ? 0 : 1000); });
+}
+function unpick() { turn++; if (scenes.classList.contains("pick") && !(window.PLAY && window.PLAY.playing)) { pick(""); if (window.CLOTH && window.CLOTH.part) window.CLOTH.part(false); } }
+modes.forEach(function (b) { b.addEventListener("click", function () { var m = b.dataset.modeGo, n = ++turn, say = play.querySelector(".say"), grown = Promise.resolve(); say.textContent = "Loading";
+  if (window.CLOTH && !(window.PLAY && window.PLAY.playing)) { var v = play.querySelector(".view"), q = v.getBoundingClientRect(); if (q.top < 0 || q.bottom > innerHeight) v.scrollIntoView({ block: "center", behavior: calm.matches ? "instant" : "smooth" }); grown = pick(m); }
+  load("play.js").then(function () { return load("fighter.js"); }).then(function () { return load(m + ".js"); }).then(function () { return grown; }).then(function () { if (n !== turn) return;
     window.PLAY.began = function () { stopVideo(false); };
-    window.PLAY.left = function (was) { modes.forEach(function (q) { q.removeAttribute("aria-current"); }); if (window.CLOTH) window.CLOTH.lower(); if (away) return; var q = play.querySelector('[data-mode-go="' + was + '"]'); if (q) q.focus({ preventScroll: true }); };
+    window.PLAY.left = function (was) { modes.forEach(function (q) { q.removeAttribute("aria-current"); }); pick(""); if (window.CLOTH) window.CLOTH.lower(); if (away) return; var q = play.querySelector('[data-mode-go="' + was + '"]'); if (q) q.focus({ preventScroll: true }); };
     modes.forEach(function (q) { if (q === b) q.setAttribute("aria-current", "true"); else q.removeAttribute("aria-current"); });
-    if (window.CLOTH) window.CLOTH.lift(); stopVideo(false); window.PLAY.start(m);
-  }).catch(function () { if (n === turn) say.textContent = "The stage could not load. Please try again."; }); }); });
+    if (window.CLOTH) window.CLOTH.lift(); stopVideo(false); window.PLAY.start(m); fit(m);   // the stage may be taller in a fight
+  }).catch(function () { if (n === turn) { unpick(); say.textContent = "The stage could not load. Please try again."; } }); }); });
 /* a link to another part of the page leaves the fight before the browser scrolls, and keeps the focus. A fight that is still loading does not start any more */
 document.addEventListener("click", function (e) {
   var a = e.target.closest && e.target.closest("a[href^='#']"); if (!a || a.dataset.stub !== undefined || play.contains(a) || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-  turn++; var say = play.querySelector(".say"); if (say.textContent === "Loading") say.textContent = "";
+  unpick(); var say = play.querySelector(".say"); if (say.textContent === "Loading") say.textContent = "";
   if (window.PLAY && window.PLAY.playing) { away = true; try { window.PLAY.quit(); } finally { away = false; } }
 }, true);
 })();
