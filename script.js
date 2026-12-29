@@ -10,28 +10,34 @@ toggle.addEventListener("click", function () { open(!side.classList.contains("op
 side.addEventListener("keydown", function (e) { if (e.key === "Escape" && side.classList.contains("open")) { open(false); toggle.focus(); } });
 document.addEventListener("click", function (e) { if (side.classList.contains("open") && !side.contains(e.target)) open(false); });
 $(".tree").addEventListener("click", function (e) { if (e.target.closest("a")) open(false); });
-var only = $(".only select"), works = all("[data-topic]");
+var only = all("[data-only]"), works = all("[data-topic]");
 function isolate(topic) {
   var n = 0;
-  works.forEach(function (w) { var on = !topic || w.dataset.topic === topic; w.hidden = !on; n += on; rows.forEach(function (r) { if (r.hash === "#" + w.id) r.classList.toggle("off", !on); }); });
-  only.value = topic; $(".only output").textContent = topic ? n + " of " + works.length + " works" : ""; mark();
+  works.forEach(function (w) { var on = !topic || w.dataset.topic === topic; w.hidden = !on; n += on; rows.forEach(function (r) { if (r.hash === "#" + w.id) r.parentNode.hidden = !on; }); });
+  only.forEach(function (q) { q.value = topic; q.classList.toggle("set", !!topic); }); $(".cnt").textContent = topic ? n + " of " + works.length + " works" : ""; mark();
 }
-if (only) {
-  only.addEventListener("change", function () { isolate(only.value); });
-  /* a link to a hidden work brings all of them back first */
-  document.addEventListener("click", function (e) { var a = e.target.closest("a[href^='#']"), w = a && document.getElementById(a.hash.slice(1)); if (w && w.hidden) isolate(""); }, true);
-}
+/* the cards move to their new places. When they are not on the screen, the page goes to them first */
+only.forEach(function (q) { q.addEventListener("change", function () {
+  var t = q.value, g = $(".grid"), b = g.getBoundingClientRect(), seen = b.top < innerHeight * .6 && b.bottom > innerHeight * .4; open(false);
+  if (seen && document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    works.forEach(function (w) { w.style.viewTransitionName = "w-" + w.id; });
+    document.startViewTransition(function () { isolate(t); }).finished.finally(function () { works.forEach(function (w) { w.style.viewTransitionName = ""; }); });
+  } else { isolate(t); if (!seen) $("#work").scrollIntoView(); }
+}); });
+/* Work and Experience: opening the list also goes to that part of the page */
+all("[data-goes]").forEach(function (s) { s.addEventListener("click", function () { if (!s.parentNode.open) document.getElementById(s.dataset.goes).scrollIntoView(); }); });
 /* a link to a company opens its See more, so the words the link promised are in view */
 function unfold() { var t = location.hash.length > 1 && document.getElementById(location.hash.slice(1)), d = t && t.matches(".co") && t.querySelector(".more"); if (d) d.open = true; }
 addEventListener("hashchange", unfold); unfold();
 /* the page grows a little while it loads: a link from another page is put right when everything is there, unless somebody has scrolled already */
 var moved = false; ["wheel", "touchstart", "keydown", "pointerdown"].forEach(function (n) { addEventListener(n, function () { moved = true; }, { passive: true, once: true }); });
 addEventListener("load", function () { var t = location.hash.length > 1 && document.getElementById(location.hash.slice(1)); if (t && !moved) t.scrollIntoView({ behavior: "instant" }); });
-var here = rows.filter(function (r) { return r.pathname === location.pathname && r.hash && document.getElementById(r.hash.slice(1)); }).map(function (r) { return { row: r, el: document.getElementById(r.hash.slice(1)) }; }), current;
+var here = rows.filter(function (r) { return r.pathname === location.pathname && r.hash && document.getElementById(r.hash.slice(1)) && !r.closest(".wk"); }).map(function (r) { return { row: r, el: document.getElementById(r.hash.slice(1)) }; }), current;
+if ($(".wk")) here.push({ row: $(".wk summary"), el: $("#work") });
 function mark() {
   var best = null, line = innerHeight * .4;
   here.forEach(function (m) { var t = m.el.getBoundingClientRect().top; if (!m.el.hidden && t <= line && (!best || t > best.el.getBoundingClientRect().top)) best = m; });
-  if (innerHeight + scrollY > root.scrollHeight - 4) best = here[here.length - 1];
+  if (innerHeight + scrollY > root.scrollHeight - 4) best = here.filter(function (m) { return m.el.id === "contact"; })[0] || best;
   if (best === current) return;
   if (current) current.row.removeAttribute("aria-current");
   current = best; if (!best) { side.scrollTop = 0; return; }
@@ -70,7 +76,7 @@ function stopVideo(back) {
 function playVideo(link) {
   if (now && now.link === link) { now.frame.focus({ preventScroll: true }); return; }
   stopVideo(false);
-  var id = link.dataset.video, start = link.dataset.start, cover = link.closest(".games"), mark = cover || link.closest(".marked") || link.closest(".sm");
+  var id = link.dataset.video, start = link.dataset.start, cover = link.closest(".games"), mark = cover || link.closest(".marked") || link.closest(".sheet"), pop = link.closest(".pop");
   var f = el("iframe", "player"), bar = el("p", "vbar"), shut = el("button", "", "Close video"), out = el("a", "", "Watch on YouTube");
   f.src = "https://www.youtube-nocookie.com/embed/" + id + "?autoplay=1&rel=0&playsinline=1&enablejsapi=1" + (start ? "&start=" + start : "");
   f.title = "Video: " + link.dataset.title; f.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen; clipboard-write; web-share"; f.allowFullscreen = true; f.referrerPolicy = "strict-origin-when-cross-origin";
@@ -82,7 +88,7 @@ function playVideo(link) {
   now = { link: link, frame: f, bar: bar, mark: mark, cover: cover };
   /* the player lies in the box of the picture, beside the link and not inside it; the line with Close video goes into room that is empty already */
   if (cover) { link.setAttribute("aria-current", "true"); link.querySelector(".go").firstChild.data = "Playing"; link.after(f); cover.append(bar); }
-  else { link.hidden = true; link.after(f, bar); }
+  else { link.hidden = true; link.after(f); if (!pop) f.after(bar); }
   mark.classList.add("watching");
   /* YouTube can stay black for some seconds: say so until the player reports that it plays */
   var wait = el("p", "wait", "Loading the video"), late = setTimeout(done, 12000);
@@ -91,12 +97,41 @@ function playVideo(link) {
   wait.setAttribute("role", "status"); f.after(wait); now.done = done; addEventListener("message", heard);
   f.addEventListener("load", function () { if (f.contentWindow) f.contentWindow.postMessage(JSON.stringify({ event: "listening", id: 1, channel: "widget" }), "https://www.youtube-nocookie.com"); });
   if (window.PLAY && window.PLAY.pause) window.PLAY.pause();
-  f.focus({ preventScroll: true });
+  if (!pop) f.focus({ preventScroll: true });   // in the popup the keys stay with the popup: Escape closes it, the arrows change the work
   /* on a phone a cover can stand half outside its row: the row, never the page, moves until it is whole */
   if (cover) { var row = cover.querySelector(".covers"), r = f.getBoundingClientRect(), b = row.getBoundingClientRect(), pad = parseFloat(getComputedStyle(row).paddingLeft), by = r.left < b.left ? r.left - b.left - pad : r.right > b.right ? r.right - b.right + pad : 0;
     if (by) row.scrollBy({ left: by, behavior: calm.matches ? "instant" : "smooth" }); }
 }
-if (inPlace) all("a[data-video]").forEach(function (link) {
+/* ---------- the works: a click on a card opens the popup and plays the video there. A name in the outliner, the arrows and a link from another page show the picture with its notes first ---------- */
+var pop = $(".pop"), cur = null, silent = false;
+function work(hash) { return works.filter(function (w) { return hash === "#" + w.id; })[0]; }
+function show(w, now) {
+  stopVideo(false); cur = w; var c = w.cloneNode(true), h = c.querySelector("h3"), v = c.querySelector(".video"), m = c.querySelector(".marked"), i = c.querySelector("img"), li, a;
+  c.removeAttribute("id"); c.hidden = false; c.style.viewTransitionName = ""; h.textContent = h.textContent; h.id = "pop-name"; if (m) m.classList.remove("unmarked"); if (i) { i.sizes = "(min-width:1100px) 62vw, 100vw"; i.loading = "eager"; if (i.width / i.height > 3) i.className = "long"; }
+  if (v) { v.href = w.dataset.tube; li = el("li"); a = el("a", "", "Watch on YouTube"); a.href = v.href; a.target = "_blank"; a.rel = "noopener"; a.append(el("span", "vh", " (opens in a new tab)")); li.append(a); var l = c.querySelector(".links"); if (!l) { l = el("ul", "links"); c.querySelector(".b").append(l); } l.append(li); }
+  pop.querySelector(".pin").replaceChildren(c); pop.scrollTop = 0; var L = list(); pop.querySelector(".pbar p").textContent = L.indexOf(w) + 1 + " of " + L.length;
+  if (!pop.open) pop.showModal(); pop.focus({ preventScroll: true });
+  if (v && now && inPlace) playVideo(v); else if (m && root.classList.contains("notes-on")) draw(m);
+}
+function list() { return cur.hidden ? works : works.filter(function (w) { return !w.hidden; }); }
+/* each work has its own address, so it can be sent to somebody, and Back on a phone closes the popup */
+function enter(w, now) { history.pushState({ pop: 1 }, "", "#" + w.id); show(w, now); }
+function step(by) { var L = list(), w = L[(L.indexOf(cur) + by + L.length) % L.length]; history.replaceState(history.state, "", "#" + w.id); show(w, false); }
+if (pop && pop.showModal) {
+  works.forEach(function (w) { var h = w.querySelector("h3"), v = w.querySelector(".video"), a = el("a", "open", h.textContent); a.href = "#" + w.id; h.replaceChildren(a); if (v) { w.dataset.tube = v.href; v.removeAttribute("href"); } });
+  document.addEventListener("click", function (e) { if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; var a = e.target.closest("a"); if (!a) return;
+    if (a.dataset.video && pop.contains(a)) { if (inPlace) { e.preventDefault(); playVideo(a); } return; }
+    var w = a.getAttribute("href") && a.getAttribute("href").charAt(0) === "#" && work(a.hash); if (w) { e.preventDefault(); enter(w, a.classList.contains("open")); } });
+  pop.querySelector(".prev").addEventListener("click", function () { step(-1); }); pop.querySelector(".next").addEventListener("click", function () { step(1); });
+  pop.querySelector(".shut").addEventListener("click", function () { pop.close(); });
+  pop.addEventListener("click", function (e) { if (e.target === pop) { var b = pop.getBoundingClientRect(); if (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom) pop.close(); } });
+  pop.addEventListener("keydown", function (e) { if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); step(e.key === "ArrowLeft" ? -1 : 1); } });
+  pop.addEventListener("close", function () { stopVideo(false); pop.querySelector(".pin").replaceChildren(); var a = cur && !cur.hidden && cur.querySelector(".open"); if (a) a.focus({ preventScroll: true });
+    if (!silent) { if (history.state && history.state.pop) history.back(); else history.replaceState(null, "", location.pathname + location.search); } silent = false; });
+  addEventListener("popstate", function () { var w = work(location.hash); if (w) show(w, false); else if (pop.open) { silent = true; pop.close(); } });
+  if (work(location.hash)) show(work(location.hash), false);
+}
+if (inPlace) all("a[data-video]:not([data-topic] a)").forEach(function (link) {
   var t = link.querySelector(".vh"); if (t) t.textContent = t.textContent.replace(", on YouTube (opens in a new tab)", ", plays on this page");
   link.addEventListener("click", function (e) { if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; e.preventDefault(); playVideo(link); });
 });
