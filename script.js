@@ -152,8 +152,11 @@ function clip(box) {
   var eager = !box.closest(".hero"); /* the opening clip waits for a first tap, so a short visit stays light */
   function warm() { if (!eager || !seen || still || want !== cur || (navigator.connection || {}).saveData) return; for (var i = 0, L = [cur].concat(V); i < L.length; i++) if (!whole(L[i])) { load(L[i]); return; } }
   V.forEach(function (v) { ["progress", "canplaythrough", "suspend"].forEach(function (n) { v.addEventListener(n, warm); }); });
-  /* the old layer stays up until the new one stands at the same moment */
-  function show(v) { var old = cur; cur = v; v.classList.add("up"); old.classList.remove("up"); old.pause(); box.classList.remove("busy"); run(); warm(); }
+  /* the old layer stays up until the new one stands at the same moment. If that moment is not here in under a second,
+     the new layer starts with what it has, and the old one leaves the line to it */
+  function here(v, t) { for (var i = 0; i < v.buffered.length; i++) if (v.buffered.start(i) <= t && v.buffered.end(i) >= Math.min(t + .3, v.duration - .1)) return true; return false; }
+  function meet(v, n) { if (want !== v || cur === v || v.readyState < 2) return; if (here(v, cur.currentTime)) swap(v); else if (n > 7) show(v); else setTimeout(function () { meet(v, n + 1); }, 100); }
+  function show(v) { var old = cur; cur = v; v.classList.add("up"); old.classList.remove("up"); old.pause(); box.classList.remove("busy"); drop(old); run(); warm(); }
   function swap(v, again) {
     if (want !== v || cur === v) return; v.currentTime = cur.currentTime + (again ? .03 : 0);
     v.addEventListener("seeked", function () { if (want !== v || cur === v) return; if (!again && !cur.paused && Math.abs(v.currentTime - cur.currentTime) > .05) { swap(v, true); return; } show(v); }, { once: true });
@@ -162,8 +165,8 @@ function clip(box) {
   B.forEach(function (b) { b.addEventListener("click", function () {
     var v = V.filter(function (q) { return q.dataset.layer === b.dataset.layer; })[0]; eager = true; press(v); if (v === cur) return;
     V.forEach(function (q) { if (q !== v && q !== cur) drop(q); });
-    if (v.readyState >= 2) { swap(v); return; }
-    v.addEventListener("loadeddata", function () { swap(v); }, { once: true });
+    if (v.readyState >= 2) { meet(v, 0); return; }
+    v.addEventListener("loadeddata", function () { meet(v, 0); }, { once: true });
     v.addEventListener("error", function () { v.removeAttribute("src"); if (want === v) press(cur); }, { once: true });
     load(v);
   }); });
