@@ -141,24 +141,31 @@ if (inPlace) all("a[data-video]:not([data-topic] a)").forEach(function (link) {
 function clip(box) {
   var V = [].slice.call(box.querySelectorAll("video")), B = [].slice.call(box.querySelectorAll(".lb button")), cur = V[0], want = cur, still = calm.matches, seen = false, pp = el("button", "pp");
   function say() { pp.textContent = still ? "Play" : "Pause"; pp.append(el("span", "vh", ": " + box.dataset.clip)); }
-  function run() { if (seen && !still) { if (!cur.getAttribute("src")) cur.src = cur.dataset.src; var p = cur.play(); if (p) p.catch(function () { if (cur.error || !cur.paused) return; if (!document.hidden && seen) { still = true; say(); } }); } else cur.pause(); }
+  function run() { if (seen && !still) { load(cur); var p = cur.play(); if (p) p.catch(function () { if (cur.error || !cur.paused) return; if (!document.hidden && seen) { still = true; say(); } }); } else cur.pause(); }
   V.forEach(function (v) { v.controls = false; v.muted = true; v.classList.toggle("up", v === cur); v.addEventListener("click", function () { pp.click(); }); });
   pp.type = "button"; pp.addEventListener("click", function () { still = !still; say(); run(); }); say(); V[0].parentNode.append(pp);
+  /* on a slow line the clips share the download: one that is far off the screen gives its place up and goes on from the same moment later,
+     and when the clip on the screen is all here its other layers come one at a time, so a button answers at once */
+  function whole(v) { return v.duration && v.buffered.length && v.buffered.end(v.buffered.length - 1) > v.duration - .25; }
+  function load(v) { if (v.getAttribute("src")) return; v.preload = "auto"; v.src = v.dataset.src; var t = +v.dataset.at || 0; delete v.dataset.at; if (t) v.addEventListener("loadedmetadata", function () { v.currentTime = t; }, { once: true }); }
+  function drop(v) { if (!v.getAttribute("src") || whole(v)) return; if (v === cur && v.currentTime) v.dataset.at = v.currentTime; v.removeAttribute("src"); v.load(); }
+  var eager = !box.closest(".hero"); /* the opening clip waits for a first tap, so a short visit stays light */
+  function warm() { if (!eager || !seen || still || want !== cur || (navigator.connection || {}).saveData) return; for (var i = 0, L = [cur].concat(V); i < L.length; i++) if (!whole(L[i])) { load(L[i]); return; } }
+  V.forEach(function (v) { ["progress", "canplaythrough", "suspend"].forEach(function (n) { v.addEventListener(n, warm); }); });
   /* the old layer stays up until the new one stands at the same moment */
-  function swap(v) {
-    if (want !== v) return; var old = cur; if (v === old) return;
-    v.currentTime = old.currentTime;
-    v.addEventListener("seeked", function () { if (want !== v || cur === v) return; if (!old.paused && Math.abs(v.currentTime - old.currentTime) > .05 && !v.dataset.again) { v.dataset.again = 1; v.currentTime = old.currentTime + .03; swapLater(v); return; } delete v.dataset.again; cur = v; v.classList.add("up"); old.classList.remove("up"); old.pause(); run(); }, { once: true });
+  function show(v) { var old = cur; cur = v; v.classList.add("up"); old.classList.remove("up"); old.pause(); box.classList.remove("busy"); run(); warm(); }
+  function swap(v, again) {
+    if (want !== v || cur === v) return; v.currentTime = cur.currentTime + (again ? .03 : 0);
+    v.addEventListener("seeked", function () { if (want !== v || cur === v) return; if (!again && !cur.paused && Math.abs(v.currentTime - cur.currentTime) > .05) { swap(v, true); return; } show(v); }, { once: true });
   }
-  function swapLater(v) { v.addEventListener("seeked", function () { if (want !== v || cur === v) return; delete v.dataset.again; var old = cur; cur = v; v.classList.add("up"); old.classList.remove("up"); old.pause(); run(); }, { once: true }); }
-  function press(v) { B.forEach(function (q) { var on = q.dataset.layer === v.dataset.layer; q.setAttribute("aria-pressed", on); if (on) box.querySelector(".told").textContent = q.dataset.told; }); }
+  function press(v) { want = v; box.classList.toggle("busy", v !== cur); B.forEach(function (q) { var on = q.dataset.layer === v.dataset.layer; q.setAttribute("aria-pressed", on); if (on) box.querySelector(".told").textContent = q.dataset.told; }); }
   B.forEach(function (b) { b.addEventListener("click", function () {
-    var v = V.filter(function (q) { return q.dataset.layer === b.dataset.layer; })[0]; want = v; press(v);
+    var v = V.filter(function (q) { return q.dataset.layer === b.dataset.layer; })[0]; eager = true; press(v); if (v === cur) return;
+    V.forEach(function (q) { if (q !== v && q !== cur) drop(q); });
     if (v.readyState >= 2) { swap(v); return; }
-    box.classList.add("busy"); function end() { box.classList.remove("busy"); }
-    v.addEventListener("loadeddata", function () { end(); swap(v); }, { once: true });
-    v.addEventListener("error", function () { end(); v.removeAttribute("src"); if (want === v) { want = cur; press(cur); } }, { once: true });
-    v.preload = "auto"; v.src = v.dataset.src; v.load();
+    v.addEventListener("loadeddata", function () { swap(v); }, { once: true });
+    v.addEventListener("error", function () { v.removeAttribute("src"); if (want === v) press(cur); }, { once: true });
+    load(v);
   }); });
   /* the pose weights under a clip follow it: a line on the curves, and a light by each name */
   var T = box.dataset.weights && document.getElementById(box.dataset.weights);
@@ -166,8 +173,8 @@ function clip(box) {
     var follow = function () { var t = cur.duration ? Math.min(1, cur.currentTime / cur.duration) : 0; T.style.setProperty("--t", t); R.forEach(function (r) { r.row.style.setProperty("--w", r.w[Math.round(t * (r.w.length - 1))] / 100); }); if (!cur.paused) requestAnimationFrame(follow); };
     V.forEach(function (v) { v.addEventListener("play", follow); v.addEventListener("seeked", follow); }); T.classList.add("live"); follow(); }
   if (!("IntersectionObserver" in window)) { seen = true; run(); return; }
-  new IntersectionObserver(function (E) { if (E.some(function (e) { return e.isIntersecting; })) { cur.preload = "auto"; if (!cur.getAttribute("src")) cur.src = cur.dataset.src; } }, { rootMargin: "500px 0px" }).observe(box);
-  new IntersectionObserver(function (E) { seen = E[E.length - 1].isIntersecting; run(); }, { threshold: .25 }).observe(box);
+  new IntersectionObserver(function (E) { if (E[E.length - 1].isIntersecting) load(cur); else { if (want !== cur) press(cur); V.forEach(drop); } }, { rootMargin: "500px 0px" }).observe(box);
+  new IntersectionObserver(function (E) { seen = E[E.length - 1].isIntersecting; run(); warm(); }, { threshold: .25 }).observe(box);
 }
 all("[data-clip]").forEach(clip);
 
