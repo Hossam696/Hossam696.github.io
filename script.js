@@ -142,12 +142,14 @@ function clip(box) {
   var V = [].slice.call(box.querySelectorAll("video")), B = [].slice.call(box.querySelectorAll(".lb button")), cur = V[0], want = cur, still = calm.matches, seen = false, pp = el("button", "pp");
   function say() { pp.textContent = still ? "Play" : "Pause"; pp.append(el("span", "vh", ": " + box.dataset.clip)); }
   function run() { if (seen && !still) { load(cur); var p = cur.play(); if (p) p.catch(function () { if (cur.error || !cur.paused) return; if (!document.hidden && seen) { still = true; say(); } }); } else cur.pause(); }
+  /* phones and slow lines get the small copy of each clip */
+  var net = navigator.connection || {}; if (Math.min(innerWidth, innerHeight) < 600 || innerWidth < 900 || net.saveData || net.downlink < 2.5) V.forEach(function (v) { v.dataset.src = v.dataset.src.replace(".mp4", "-s.mp4"); if (v.getAttribute("src")) v.src = v.dataset.src; });
   V.forEach(function (v) { v.controls = false; v.muted = true; v.classList.toggle("up", v === cur); v.addEventListener("click", function () { pp.click(); }); });
   pp.type = "button"; pp.addEventListener("click", function () { still = !still; say(); run(); }); say(); V[0].parentNode.append(pp);
   /* on a slow line the clips share the download: one that is far off the screen gives its place up and goes on from the same moment later,
      and when the clip on the screen is all here its other layers come one at a time, so a button answers at once */
   function whole(v) { return v.duration && v.buffered.length && v.buffered.end(v.buffered.length - 1) > v.duration - .25; }
-  function load(v) { if (v.getAttribute("src")) return; v.preload = "auto"; v.src = v.dataset.src; var t = +v.dataset.at || 0; delete v.dataset.at; if (t) v.addEventListener("loadedmetadata", function () { v.currentTime = t; }, { once: true }); }
+  function load(v) { v.preload = "auto"; if (v.getAttribute("src")) return; v.src = v.dataset.src; var t = +v.dataset.at || 0; delete v.dataset.at; if (t) v.addEventListener("loadedmetadata", function () { v.currentTime = t; }, { once: true }); }
   function drop(v) { if (!v.getAttribute("src") || whole(v)) return; if (v === cur && v.currentTime) v.dataset.at = v.currentTime; v.removeAttribute("src"); v.load(); }
   var eager = !box.closest(".hero"); /* the opening clip waits for a first tap, so a short visit stays light */
   function warm() { if (!eager || !seen || still || want !== cur || (navigator.connection || {}).saveData) return; for (var i = 0, L = [cur].concat(V); i < L.length; i++) if (!whole(L[i])) { load(L[i]); return; } }
