@@ -31,7 +31,7 @@ function unfold() { var t = location.hash.length > 1 && document.getElementById(
 addEventListener("hashchange", unfold); unfold();
 /* the page grows a little while it loads: a link from another page is put right when everything is there, unless somebody has scrolled already */
 var moved = false; ["wheel", "touchstart", "keydown", "pointerdown"].forEach(function (n) { addEventListener(n, function () { moved = true; }, { passive: true, once: true }); });
-addEventListener("load", function () { var t = location.hash.length > 1 && document.getElementById(location.hash.slice(1)); if (t && !moved) t.scrollIntoView({ behavior: "instant" }); });
+addEventListener("load", function () { var t = location.hash.length > 1 && document.getElementById(location.hash.slice(1)); if (t && !moved) t.scrollIntoView({ behavior: "instant" }); setTimeout(function () { root.classList.add("ready"); }, 200); });
 var here = rows.filter(function (r) { return r.pathname === location.pathname && r.hash && document.getElementById(r.hash.slice(1)) && !r.closest(".wk"); }).map(function (r) { return { row: r, el: document.getElementById(r.hash.slice(1)) }; }), current;
 if ($(".wk")) here.push({ row: $(".wk summary"), el: $("#work") });
 function mark() {

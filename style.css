@@ -3,7 +3,9 @@
 @font-face{font-family:"Shantell Sans";font-weight:400 600;font-display:swap;src:url(fonts/shantell-sans-latin.woff2) format("woff2")}
 :root{--ground:#161a1c;--panel:#121618;--raise:#1f2528;--line:#30383b;--ink:#dfe1da;--soft:#a5adab;--acc:#9dc3ba;--id-head:#c6a562;--id-body:#7189ba;--id-hands:#ba725e;--id-cloth:#7c9c6c;--id-sword:#bcc2c8;--id-ground:#508b91;--side:17.5rem;--pad:clamp(1.15rem,3.4vw,3.4rem);--n:"Shantell Sans","Comic Sans MS",cursive}
 *,*::before,*::after{box-sizing:border-box}
-html{-webkit-text-size-adjust:100%;scroll-behavior:smooth;color-scheme:dark}
+html{-webkit-text-size-adjust:100%;color-scheme:dark}
+/* smooth only after the page has loaded, so a link from outside lands in the right place */
+@media (prefers-reduced-motion:no-preference){html.ready{scroll-behavior:smooth}}
 body{margin:0;background:var(--ground);color:var(--ink);overflow-x:clip}
 h1,h2,h3,p,ul,ol,dl,dd,figure{margin:0;padding:0}
 ul,ol{list-style:none}
